@@ -146,122 +146,94 @@ NPA definition: asset_classification IN ('Substandard', 'Doubtful', 'Loss')
 # ----------------------------------------------------------------------------------------------
 # Verified query template library (10 pre-approved SQL templates)
 # ----------------------------------------------------------------------------------------------
-sql_1 = """
-SELECT s.sector_name,
-       COUNT(l.loan_account_number)                                        AS loan_count,
-       ROUND(SUM(l.total_outstanding) / 1e6, 2)                            AS total_outstanding_mn,
+sql_1 = """SELECT s.sector_name,
+       ROUND(SUM(l.total_outstanding)/1e6, 1) AS outstanding_million_usd,
        ROUND(SUM(CASE WHEN l.asset_classification IN ('Substandard','Doubtful','Loss')
-                      THEN l.total_outstanding ELSE 0 END) / 1e6, 2)       AS npa_outstanding_mn,
-       ROUND(100.0 * SUM(CASE WHEN l.asset_classification IN ('Substandard','Doubtful','Loss')
-                      THEN l.total_outstanding ELSE 0 END) / SUM(l.total_outstanding), 2) AS npa_ratio_pct
+                 THEN l.total_outstanding ELSE 0 END)/1e6, 1) AS npa_million_usd
 FROM loan_master l
-JOIN sector_master s ON l.sector_code = s.sector_code
+JOIN sector_master s ON s.sector_code = l.sector_code
 GROUP BY s.sector_name
-ORDER BY total_outstanding_mn DESC
-"""
+ORDER BY outstanding_million_usd DESC"""
 
-sql_2 = """
-SELECT loan_category,
-       COUNT(loan_account_number)               AS loan_count,
-       ROUND(SUM(total_outstanding) / 1e6, 2)   AS total_outstanding_mn
+sql_2 = """SELECT loan_category,
+       ROUND(SUM(total_outstanding)/1e6, 1) AS outstanding_million_usd,
+       COUNT(*) AS loan_count
 FROM loan_master
 GROUP BY loan_category
-ORDER BY total_outstanding_mn DESC
-"""
+ORDER BY outstanding_million_usd DESC"""
 
-sql_3 = """
-SELECT ifrs9_stage,
-       COUNT(loan_account_number)          AS loan_count,
-       ROUND(SUM(ead_amount) / 1e6, 2)     AS total_ead_mn,
-       ROUND(SUM(ecl_amount) / 1e6, 2)     AS total_ecl_mn
+sql_3 = """SELECT ifrs9_stage,
+       COUNT(*) AS loan_count,
+       ROUND(SUM(ead_amount)/1e6, 1) AS ead_million_usd,
+       ROUND(SUM(ecl_amount)/1e6, 1) AS ecl_million_usd
 FROM provisioning
 WHERE reporting_date = '2025-09-30'
 GROUP BY ifrs9_stage
-ORDER BY ifrs9_stage
-"""
+ORDER BY ifrs9_stage"""
 
-sql_4 = """
-SELECT s.sector_name,
-       COUNT(p.loan_account_number)              AS loan_count,
-       ROUND(AVG(p.provision_coverage_ratio), 2) AS avg_provision_coverage_ratio
+sql_4 = """SELECT s.sector_name,
+       ROUND(AVG(p.provision_coverage_ratio), 1) AS avg_pcr_percent
 FROM provisioning p
-JOIN loan_master l   ON p.loan_account_number = l.loan_account_number
-JOIN sector_master s ON l.sector_code = s.sector_code
+JOIN loan_master l ON l.loan_account_number = p.loan_account_number
+JOIN sector_master s ON s.sector_code = l.sector_code
 WHERE p.reporting_date = '2025-09-30'
 GROUP BY s.sector_name
-ORDER BY avg_provision_coverage_ratio DESC
-"""
+ORDER BY avg_pcr_percent DESC"""
 
-sql_5 = """
-SELECT l.loan_account_number,
-       l.borrower_name,
-       s.sector_name,
-       ROUND(l.total_outstanding / 1e6, 2) AS total_outstanding_mn,
-       l.asset_classification
-FROM loan_master l
-JOIN sector_master s ON l.sector_code = s.sector_code
-ORDER BY l.total_outstanding DESC
-LIMIT 10
-"""
-
-sql_6 = """
-SELECT group_name,
-       COUNT(loan_account_number)             AS loan_count,
-       ROUND(SUM(total_outstanding) / 1e6, 2) AS total_outstanding_mn
+sql_5 = """SELECT borrower_name,
+       sector_code,
+       ROUND(total_outstanding/1e6, 1) AS outstanding_million_usd,
+       asset_classification
 FROM loan_master
-WHERE group_name IS NOT NULL AND TRIM(group_name) <> ''
+ORDER BY total_outstanding DESC
+LIMIT 10"""
+
+sql_6 = """SELECT group_name,
+       COUNT(DISTINCT loan_account_number) AS loan_count,
+       ROUND(SUM(total_outstanding)/1e6, 1) AS outstanding_million_usd
+FROM loan_master
+WHERE group_name IS NOT NULL
 GROUP BY group_name
-ORDER BY total_outstanding_mn DESC
-LIMIT 5
-"""
+ORDER BY outstanding_million_usd DESC
+LIMIT 5"""
 
-sql_7 = """
-SELECT l.loan_account_number,
-       l.borrower_name,
-       s.sector_name,
-       ROUND(l.total_outstanding / 1e6, 2) AS total_outstanding_mn,
-       l.days_past_due,
-       l.asset_classification
-FROM loan_master l
-JOIN sector_master s ON l.sector_code = s.sector_code
-WHERE l.days_past_due > 0
-ORDER BY l.days_past_due DESC
-"""
+sql_7 = """SELECT loan_account_number,
+       borrower_name,
+       sector_code,
+       ROUND(total_outstanding/1e6, 1) AS outstanding_million_usd,
+       days_past_due,
+       asset_classification
+FROM loan_master
+WHERE days_past_due > 0
+ORDER BY days_past_due DESC"""
 
-sql_8 = """
-SELECT CASE
-           WHEN days_past_due = 0              THEN '0 (Current)'
-           WHEN days_past_due BETWEEN 1 AND 30 THEN '1-30'
-           WHEN days_past_due BETWEEN 31 AND 60 THEN '31-60'
-           WHEN days_past_due BETWEEN 61 AND 90 THEN '61-90'
-           ELSE '90+'
-       END                                    AS dpd_bucket,
-       COUNT(loan_account_number)             AS loan_count,
-       ROUND(SUM(total_outstanding) / 1e6, 2) AS total_outstanding_mn
+sql_8 = """SELECT
+     CASE WHEN days_past_due = 0 THEN '0 (Current)'
+          WHEN days_past_due <= 30 THEN '1-30'
+          WHEN days_past_due <= 60 THEN '31-60'
+          WHEN days_past_due <= 90 THEN '61-90'
+          ELSE '90+' END AS dpd_bucket,
+     COUNT(*) AS loan_count,
+     ROUND(SUM(total_outstanding)/1e6, 1) AS outstanding_million_usd
 FROM loan_master
 GROUP BY dpd_bucket
-ORDER BY MIN(days_past_due)
-"""
+ORDER BY MIN(days_past_due)"""
 
-sql_9 = """
-SELECT borrower_id,
+sql_9 = """SELECT borrower_id,
        previous_rating,
        internal_rating,
        pd_estimate
 FROM borrower_rating
 WHERE rating_date = '2025-09-30'
   AND rating_direction = 'Downgraded'
-ORDER BY pd_estimate DESC
-"""
+ORDER BY pd_estimate DESC"""
 
-sql_10 = """
-SELECT reporting_date,
-       COUNT(loan_account_number)        AS loan_count,
-       ROUND(SUM(ecl_amount) / 1e6, 2)   AS total_ecl_mn
+sql_10 = """SELECT reporting_date,
+       ROUND(SUM(ecl_amount)/1e6, 1) AS ecl_million_usd
 FROM provisioning
 GROUP BY reporting_date
-ORDER BY reporting_date
-"""
+ORDER BY reporting_date"""
+
 
 verified_query_library = {
     'VQ1': {
@@ -368,6 +340,10 @@ or whether new SQL must be generated.
      is either single-quarter or not split by stage)
    - a combination of several templates, or a new calculation (percentage, average, ratio) not in the output.
 3. Match on meaning (metric + grain + period), never on keyword overlap alone.
+   Example: "How much of our Hospitality book is non-performing?" -> verified VQ1, because VQ1 returns outstanding
+   and NPA for every sector (the Hospitality row is picked out later).
+   Column glossary: npa = non-performing assets (Substandard/Doubtful/Loss); *_million_usd and *_mn = USD millions;
+   ead = exposure at default; ecl = expected credit loss; pcr = provision coverage ratio; dpd = days past due.
 4. If route is "generated", query_id MUST be null.
 
 ### USER QUESTION
@@ -757,15 +733,22 @@ def generate_response(user_question, dataframe, route, query_id=None):
             facts.append(f"{col}: {int(values.sum())} of {len(values)} rows flagged "
                          f"({100 * values.mean():.1f}%)")
         elif is_ratio or date_like:                                          # summing ratios or periods is meaningless
-            facts.append(f"{col}: min={values.min():,.2f}, max={values.max():,.2f}")
+            facts.append(f"{col}: lowest row={values.min():,.2f}, highest row={values.max():,.2f}")
         else:
-            facts.append(f"{col}: total={values.sum():,.2f}, min={values.min():,.2f}, max={values.max():,.2f}")
+            facts.append(f"{col}: total across ALL {len(values)} rows={values.sum():,.2f} "
+                         f"(lowest row={values.min():,.2f}, highest row={values.max():,.2f})")
         if date_like and 1 < len(dataframe) <= 12:  # period-on-period movement
             labels = dataframe[date_like[0]].astype(str).tolist()
             changes = [f"{labels[i-1]}->{labels[i]}: {dataframe[col].iloc[i] - dataframe[col].iloc[i-1]:+,.2f}"
                        for i in range(1, len(dataframe))]
             facts.append(f"{col} change by period: " + "; ".join(changes) +
                          f" | first->last: {dataframe[col].iloc[-1] - dataframe[col].iloc[0]:+,.2f}")
+    # Business rule: overdue = DPD > 0, i.e. every DPD bucket except '0 (Current)'
+    if 'dpd_bucket' in dataframe.columns:
+        overdue = dataframe[dataframe['dpd_bucket'] != '0 (Current)']
+        for col in overdue.select_dtypes(include='number').columns:
+            facts.append(f"OVERDUE buckets only (1-30, 31-60, 61-90, 90+): {col} total={overdue[col].sum():,.2f} "
+                         f"({100 * overdue[col].sum() / dataframe[col].sum():.1f}% of all buckets)")
     computed_facts = "\n".join(facts)
 
     response_prompt = f"""
@@ -783,7 +766,10 @@ risk or audit teams). Write the answer using ONLY the query result below.
 - If the question is about a subset (e.g. "overdue", "non-performing", one sector), lead with that subset and
   cover all of its rows; mention the rest only as context.
 - Every bullet must state a fact from the data; no generic risk commentary.
-- Amounts in columns ending in _mn are USD millions: write them like $1,195.3M. Other amount columns are in USD:
+- The computed totals and lowest/highest values cover ALL rows. Never present them as a property of a single row
+  or of the subset the user asked about. Only quote lowest/highest values if the question asks about extremes.
+- Never add up or subtract numbers yourself; if a needed total is not in the computed facts, list the rows instead.
+- Amounts in columns ending in _mn or _million_usd are USD millions: write them like $1,195.3M. Other amount columns are in USD:
   convert them to millions when writing. Percentages to 1 decimal place.
 - If the result has many rows (more than 15), summarise (count, totals, the most important few) instead of listing all.
 - Do not mention SQL, tables, templates or column names. Plain business English, under 150 words.
